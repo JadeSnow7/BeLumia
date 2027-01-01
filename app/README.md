@@ -2,7 +2,7 @@
 
 BeLumia 的 Flutter 客户端，包名为 `vela`。
 
-Android 原版下载、安装与校验见[根目录说明](../README.md#android-原版下载与安装)。
+Android v1.0.2 下载、安装与校验见[根目录说明](../README.md#android-下载与安装)，其中保留 v1.0.1 原版说明。
 
 ## Getting Started
 
