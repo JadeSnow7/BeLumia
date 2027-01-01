@@ -1,0 +1,15 @@
+# BeLumia 许可与素材说明
+
+本公开版本中由项目权利人持有版权的程序源码、测试、构建脚本、配置及工程文档，除下述例外及文件自身已有许可声明外，采用 Mozilla Public License 2.0，SPDX 标识为 MPL-2.0。完整条款见 LICENSE。
+
+这项声明适用于 app/ 下的自有程序源码、平台工程文件和测试，supabase/ 下的自有函数、数据库迁移、测试和配置，以及 .github/ 下的工作流。对于未逐文件附加许可头的适用源码，以下 MPL Exhibit A 声明由本 NOTICE 统一提供。
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+BeLumia 名称、标志和其他品牌标识，以及本项目自有的图片、图标、美术和视觉设计保留权利，未随程序源码授予 MPL-2.0 许可。素材范围包括 app/assets/、generated_images/、app/ 下各平台的应用图标、根目录 BeLumia-*.html 和 BeLumia-*.svg 设计稿，以及 DESIGN.md 的视觉设计内容。本声明不授予商标使用权。需要复用上述自有素材或品牌时，应另行取得相应许可。
+
+第三方依赖、工具链、字体、图标及其他第三方内容遵循各自的许可证和权利声明。上述自有素材保留权利声明不改变第三方内容的原许可，也不主张第三方内容的权属。
+
+既有 Vela / BeLumia 版本中已按 Apache License 2.0 授权的内容继续保留其原有许可权利。LICENSES/Apache-2.0.txt 保存此前版本使用的许可原文，仅用于原 Apache-2.0 授权范围，不表示本公开版本的新增自有源码或保留权利素材改用 Apache-2.0。第三方文件自身的原有许可声明继续适用。

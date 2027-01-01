@@ -1,0 +1,525 @@
+name: BeLumia CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      deploy_supabase:
+        description: Deploy Supabase
+        type: boolean
+        default: false
+      deploy_ios:
+        description: Upload iOS build to TestFlight
+        type: boolean
+        default: false
+      build_android:
+        description: Build signed Android release AAB
+        type: boolean
+        default: false
+      build_number:
+        description: Optional positive build number for TestFlight and Android
+        type: string
+        default: ''
+
+permissions: { contents: read }
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_flutter_ci: ${{ steps.paths.outputs.run_flutter_ci }}
+      run_android_ci: ${{ steps.paths.outputs.run_android_ci }}
+      run_supabase_ci: ${{ steps.paths.outputs.run_supabase_ci }}
+      deploy_supabase: ${{ steps.paths.outputs.deploy_supabase }}
+      deploy_ios: ${{ steps.paths.outputs.deploy_ios }}
+      build_android: ${{ steps.paths.outputs.build_android }}
+      publish_release: ${{ steps.paths.outputs.publish_release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        name: Select checks and deployments
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          TAG_DELETED: ${{ github.event.deleted }}
+          REQUEST_IOS: ${{ inputs.deploy_ios }}
+          REQUEST_ANDROID: ${{ inputs.build_android }}
+          REQUEST_SUPABASE: ${{ inputs.deploy_supabase }}
+        run: |
+          app=false
+          supabase=false
+          workflow=false
+          ios=false
+          android=false
+          backend=false
+          release=false
+          changed="$RUNNER_TEMP/belumia-paths"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              git diff --no-renames --name-only -z "origin/$GITHUB_BASE_REF...HEAD" > "$changed"
+              workflow=true
+              ;;
+            push)
+              if [[ "$TAG_DELETED" == true ]]; then
+                :
+              elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+                if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                  echo "::error::Release tags must use vMAJOR.MINOR.PATCH"
+                  exit 1
+                fi
+                android=true
+                release=true
+              elif [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
+                app=true
+                supabase=true
+                git ls-tree -r --name-only -z "$GITHUB_SHA" > "$changed"
+              else
+                git diff --no-renames --name-only -z "$BEFORE_SHA" "$GITHUB_SHA" > "$changed"
+              fi
+              ;;
+            workflow_dispatch)
+              ios=$REQUEST_IOS
+              android=$REQUEST_ANDROID
+              backend=$REQUEST_SUPABASE
+              ;;
+          esac
+          android_ci=$android
+          if [[ -f "$changed" ]]; then
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                app/*) app=true; android_ci=true ;;
+                supabase/*) supabase=true ;;
+                .github/workflows/ci-cd.yml) workflow=true; android_ci=true ;;
+              esac
+            done < "$changed"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            ios=$app
+            backend=$supabase
+          fi
+          flutter_ci=false
+          supabase_ci=false
+          if [[ $app == true || $workflow == true || $ios == true || $android == true ]]; then flutter_ci=true; fi
+          if [[ $supabase == true || $workflow == true || $backend == true ]]; then supabase_ci=true; fi
+          {
+            echo "run_flutter_ci=$flutter_ci"
+            echo "run_android_ci=$android_ci"
+            echo "run_supabase_ci=$supabase_ci"
+            echo "deploy_supabase=$backend"
+            echo "deploy_ios=$ios"
+            echo "build_android=$android"
+            echo "publish_release=$release"
+          } >> "$GITHUB_OUTPUT"
+
+  flutter-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_flutter_ci == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+
+  android-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_android_ci == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || exit "${PIPESTATUS[1]}"
+      - run: flutter pub get
+      - run: flutter build appbundle --release
+      - run: unzip -tq build/app/outputs/bundle/release/app-release.aab
+
+  supabase-ci:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_supabase_ci == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test --node-modules-dir=none --allow-net=127.0.0.1 'supabase/functions/**/*_test.ts'
+
+  deploy-supabase:
+    needs: [detect-changes, supabase-ci]
+    if: always() && needs.detect-changes.outputs.deploy_supabase == 'true' && (needs.supabase-ci.result == 'success' || needs.supabase-ci.result == 'skipped')
+    runs-on: ubuntu-latest
+    concurrency: { group: deploy-supabase, cancel-in-progress: false }
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - name: Validate Supabase credentials
+        run: |
+          missing=0
+          for key in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing secret $key"; missing=1; fi
+          done
+          exit "$missing"
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: v3.5.0
+      - name: Apply migrations and deploy functions
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+          for directory in supabase/functions/*/; do
+            fn=$(basename "$directory")
+            [[ -f "${directory}index.ts" ]] || continue
+            supabase functions deploy "$fn" --no-verify-jwt --remote="$SUPABASE_PROJECT_REF" --yes
+          done
+
+  deploy-ios-testflight:
+    needs: [detect-changes, flutter-ci]
+    if: always() && needs.detect-changes.outputs.deploy_ios == 'true' && (needs.flutter-ci.result == 'success' || needs.flutter-ci.result == 'skipped')
+    runs-on: macos-latest
+    concurrency: { group: deploy-ios-testflight, cancel-in-progress: false }
+    steps:
+      - name: Validate secrets and prepare build inputs
+        env:
+          BUILD_OVERRIDE: ${{ inputs.build_number }}
+          APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          REVENUECAT_APPLE_API_KEY: ${{ secrets.REVENUECAT_APPLE_API_KEY }}
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+          PRIVACY_POLICY_URL: ${{ secrets.PRIVACY_POLICY_URL }}
+          TERMS_OF_USE_URL: ${{ secrets.TERMS_OF_USE_URL }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          defines = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "GOOGLE_IOS_CLIENT_ID",
+                     "GOOGLE_WEB_CLIENT_ID", "REVENUECAT_APPLE_API_KEY")
+          optional = ("POSTHOG_API_KEY", "POSTHOG_HOST", "PRIVACY_POLICY_URL", "TERMS_OF_USE_URL")
+          signing = ("APPLE_DIST_CERT_P12_BASE64", "APPLE_DIST_CERT_PASSWORD",
+                     "APPLE_PROVISIONING_PROFILE_BASE64", "ASC_KEY_ID", "ASC_ISSUER_ID",
+                     "ASC_PRIVATE_KEY_BASE64")
+          missing = [key for key in (*signing, *defines) if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing secrets: " + ", ".join(missing))
+          values = {key: os.environ[key] for key in (*defines, *optional) if os.environ.get(key)}
+          (Path(os.environ["RUNNER_TEMP"]) / "dart-defines.json").write_text(json.dumps(values))
+          PY
+          number=${BUILD_OVERRIDE:-$((GITHUB_RUN_NUMBER + 10))}
+          if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::build_number must be a positive integer"
+            exit 1
+          fi
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Install signing identity and provisioning profile
+        env:
+          APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/belumia-signing.keychain-db"
+          password=$(openssl rand -hex 32)
+          existing=()
+          while IFS= read -r path; do existing+=("$path"); done < <(
+            security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//'
+          )
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          security default-keychain -d user -s "$keychain"
+          printf '%s' "$APPLE_DIST_CERT_P12_BASE64" | tr -d '[:space:]' | base64 -D > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -k "$keychain" -P "$APPLE_DIST_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/xcodebuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+
+          profile="$RUNNER_TEMP/belumia.mobileprovision"
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | tr -d '[:space:]' | base64 -D > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          field() { /usr/libexec/PlistBuddy -c "Print :$1" "$RUNNER_TEMP/profile.plist"; }
+          uuid=$(field UUID)
+          export PROFILE_NAME TEAM_ID
+          PROFILE_NAME=$(field Name)
+          TEAM_ID=$(field TeamIdentifier:0)
+          echo "PROFILE_UUID=$uuid" >> "$GITHUB_ENV"
+          for dir in "$HOME/Library/MobileDevice" "$HOME/Library/Developer/Xcode/UserData"; do
+            mkdir -p "$dir/Provisioning Profiles"
+            cp "$profile" "$dir/Provisioning Profiles/$uuid.mobileprovision"
+          done
+          cat > app/ios/Flutter/CI.xcconfig <<EOF
+          CODE_SIGN_STYLE = Manual
+          DEVELOPMENT_TEAM = $TEAM_ID
+          CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER = $PROFILE_NAME
+          EOF
+          python3 - <<'PY'
+          import os
+          import plistlib
+          from pathlib import Path
+
+          with (Path(os.environ["RUNNER_TEMP"]) / "ExportOptions.plist").open("wb") as f:
+              plistlib.dump({
+                  "method": "app-store-connect", "destination": "export", "signingStyle": "manual",
+                  "teamID": os.environ["TEAM_ID"], "signingCertificate": "Apple Distribution",
+                  "provisioningProfiles": {"com.huaodong.vela": os.environ["PROFILE_NAME"]},
+                  "manageAppVersionAndBuildNumber": False, "stripSwiftSymbols": True,
+                  "uploadSymbols": True, "testFlightInternalTestingOnly": False,
+              }, f)
+          PY
+      - name: Build signed IPA
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ipa --release --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file="$RUNNER_TEMP/dart-defines.json" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          umask 077
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          mkdir -p "$(dirname "$key")"
+          printf '%s' "$ASC_PRIVATE_KEY_BASE64" | tr -d '[:space:]' | base64 -D > "$key"
+          chmod 600 "$key"
+          shopt -s failglob
+          ipa=(app/build/ios/ipa/*.ipa)
+          [[ ${#ipa[@]} -eq 1 ]] || { echo "::error::Expected one exported IPA"; exit 1; }
+          xcrun altool --upload-app -f "${ipa[0]}" --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+      - name: Remove signing material and build inputs
+        if: always()
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          rm -f "$RUNNER_TEMP"/{dist.p12,belumia.mobileprovision,profile.plist,ExportOptions.plist,dart-defines.json} \
+            app/ios/Flutter/CI.xcconfig "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          if [[ -n "${PROFILE_UUID:-}" ]]; then
+            for dir in "$HOME/Library/MobileDevice" "$HOME/Library/Developer/Xcode/UserData"; do
+              rm -f "$dir/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+            done
+          fi
+          keychain="$RUNNER_TEMP/belumia-signing.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
+
+  build-android-release:
+    needs: [detect-changes, flutter-ci, android-ci]
+    if: always() && needs.detect-changes.outputs.build_android == 'true' && (needs.flutter-ci.result == 'success' || needs.flutter-ci.result == 'skipped') && (needs.android-ci.result == 'success' || needs.android-ci.result == 'skipped')
+    runs-on: ubuntu-latest
+    concurrency: { group: build-android-release, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || exit "${PIPESTATUS[1]}"
+      - name: Validate secrets and prepare signing material
+        env:
+          BUILD_OVERRIDE: ${{ inputs.build_number }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          REVENUECAT_GOOGLE_API_KEY: ${{ secrets.REVENUECAT_GOOGLE_API_KEY }}
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+          PRIVACY_POLICY_URL: ${{ secrets.PRIVACY_POLICY_URL }}
+          TERMS_OF_USE_URL: ${{ secrets.TERMS_OF_USE_URL }}
+        run: |
+          umask 077
+          number=${BUILD_OVERRIDE:-$((GITHUB_RUN_NUMBER + 10))}
+          if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::build_number must be a positive integer"
+            exit 1
+          fi
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import json
+          import os
+          import struct
+          from pathlib import Path
+
+          signing = ("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD",
+                     "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+          defines = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "GOOGLE_WEB_CLIENT_ID", "REVENUECAT_GOOGLE_API_KEY")
+          optional = ("POSTHOG_API_KEY", "POSTHOG_HOST", "PRIVACY_POLICY_URL", "TERMS_OF_USE_URL")
+          missing = [key for key in (*signing, *defines) if not os.environ.get(key)]
+          if missing:
+              raise SystemExit("Missing secrets: " + ", ".join(missing))
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          values = {key: os.environ[key] for key in (*defines, *optional) if os.environ.get(key)}
+          (temp / "dart-defines.json").write_text(json.dumps(values))
+
+          # Java Properties.load(InputStream) accepts each UTF-16 unit as a Unicode escape.
+          def property_value(value):
+              return "".join(f"\\u{unit:04x}" for unit, in struct.iter_unpack(">H", value.encode("utf-16be")))
+
+          properties = {
+              "storeFile": str(temp / "upload-keystore.jks"),
+              "storePassword": os.environ["ANDROID_KEYSTORE_PASSWORD"],
+              "keyAlias": os.environ["ANDROID_KEY_ALIAS"],
+              "keyPassword": os.environ["ANDROID_KEY_PASSWORD"],
+          }
+          Path("app/android/key.properties").write_text(
+              "".join(f"{key}={property_value(value)}\n" for key, value in properties.items()), encoding="ascii"
+          )
+          PY
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+      - name: Build signed Android App Bundle
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build appbundle --release --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file="$RUNNER_TEMP/dart-defines.json"
+      - name: Build release APK
+        if: needs.detect-changes.outputs.publish_release == 'true'
+        working-directory: app
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          source_version=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
+          if [[ "$version" != "$source_version" ]]; then
+            echo "::error::Tag version must match app/pubspec.yaml"
+            exit 1
+          fi
+          flutter build apk --release --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file="$RUNNER_TEMP/dart-defines.json"
+      - name: Verify bundle integrity and upload signature
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          bundle=app/build/app/outputs/bundle/release/app-release.aab
+          unzip -tq "$bundle"
+          # jarsigner can exit zero for a completely unsigned bundle.
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify -strict \
+            -keystore "$RUNNER_TEMP/upload-keystore.jks" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            "$bundle" "$ANDROID_KEY_ALIAS" | tee "$RUNNER_TEMP/aab-verification.log"
+          grep -Fxq 'jar verified.' "$RUNNER_TEMP/aab-verification.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: belumia-android-release-aab-${{ env.BUILD_NUMBER }}
+          path: app/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify and package release APK
+        if: needs.detect-changes.outputs.publish_release == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          apk=app/build/app/outputs/flutter-apk/app-release.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/apk-verification.log"
+          actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/apk-verification.log" | sort -u)
+          expected=$(keytool -J-Duser.language=en -J-Duser.country=US -exportcert \
+            -keystore "$RUNNER_TEMP/upload-keystore.jks" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f 1)
+          if [[ -z "$actual" ]]; then
+            echo "::error::APK verification returned no signing certificate SHA-256 digest"
+            exit 1
+          fi
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::APK signing certificate does not match the configured upload certificate"
+            exit 1
+          fi
+          unzip -tq "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          mkdir release
+          cp "$apk" release/BeLumia.apk
+          cd release
+          sha256sum BeLumia.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: needs.detect-changes.outputs.publish_release == 'true'
+        with:
+          name: belumia-android-release-apk
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove Android signing material and build inputs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/dart-defines.json" app/android/key.properties
+
+  publish-android-release:
+    needs: [detect-changes, build-android-release]
+    if: needs.detect-changes.outputs.publish_release == 'true'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    concurrency: { group: 'release-${{ github.ref }}', cancel-in-progress: false }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: belumia-android-release-apk
+          path: release
+      - name: Publish GitHub Release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" BeLumia.apk SHA256SUMS.txt \
+            --verify-tag --title "BeLumia $GITHUB_REF_NAME" --generate-notes
