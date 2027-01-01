@@ -412,5 +412,9 @@
   "storeMonths": "{n, plural, one{1 month} other{{n} months}}",
   "@storeMonths": {"placeholders": {"n": {"type": "int"}}},
   "storeYears": "{n, plural, one{1 year} other{{n} years}}",
-  "@storeYears": {"placeholders": {"n": {"type": "int"}}}
+  "@storeYears": {"placeholders": {"n": {"type": "int"}}},
+  "startupLoading": "Starting BeLumia…",
+  "startupConnectionFailed": "Couldn’t connect. Check your connection and try again.",
+  "startupFailed": "Couldn’t start BeLumia. Please try again.",
+  "startupRetry": "Try again"
 }

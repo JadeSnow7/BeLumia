@@ -1263,4 +1263,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String storeYears(int n) {
     return '$n 年';
   }
+
+  @override
+  String get startupLoading => '正在启动 BeLumia…';
+
+  @override
+  String get startupConnectionFailed => '暂时无法连接，请检查网络后重试。';
+
+  @override
+  String get startupFailed => '暂时无法启动，请重试。';
+
+  @override
+  String get startupRetry => '重试';
 }

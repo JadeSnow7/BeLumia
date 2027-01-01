@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
+import 'core/startup/startup_app.dart';
 import 'features/billing/billing_service.dart';
 import 'core/supabase/vela_supabase.dart';
 import 'features/account/account_service.dart';
@@ -15,6 +16,10 @@ import 'features/tarot/data/tarot_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(StartupApp(initialize: initializeVelaApp));
+}
+
+Future<Widget> initializeVelaApp() async {
   final prefs = await SharedPreferences.getInstance();
   final directory = await getApplicationDocumentsDirectory();
   final pending = AccountService.hasPendingCleanup(prefs);
@@ -59,14 +64,12 @@ Future<void> main() async {
       throw StateError('Could not record local tarot migration');
     }
   }
-  runApp(
-    ProviderScope(
-      overrides: [
-        velaSupabaseProvider.overrideWithValue(client),
-        sharedPreferencesProvider.overrideWithValue(prefs),
-        journalDirectoryProvider.overrideWithValue(directory),
-      ],
-      child: const VelaApp(),
-    ),
+  return ProviderScope(
+    overrides: [
+      velaSupabaseProvider.overrideWithValue(client),
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      journalDirectoryProvider.overrideWithValue(directory),
+    ],
+    child: const VelaApp(),
   );
 }

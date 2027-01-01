@@ -1837,6 +1837,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n, plural, one{1 year} other{{n} years}}'**
   String storeYears(int n);
+
+  /// No description provided for @startupLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting BeLumia…'**
+  String get startupLoading;
+
+  /// No description provided for @startupConnectionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t connect. Check your connection and try again.'**
+  String get startupConnectionFailed;
+
+  /// No description provided for @startupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t start BeLumia. Please try again.'**
+  String get startupFailed;
+
+  /// No description provided for @startupRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get startupRetry;
 }
 
 class _AppLocalizationsDelegate

@@ -1346,4 +1346,17 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get startupLoading => 'Starting BeLumia…';
+
+  @override
+  String get startupConnectionFailed =>
+      'Couldn’t connect. Check your connection and try again.';
+
+  @override
+  String get startupFailed => 'Couldn’t start BeLumia. Please try again.';
+
+  @override
+  String get startupRetry => 'Try again';
 }

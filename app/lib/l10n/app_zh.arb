@@ -289,5 +289,9 @@
   "storeDays": "{n} 天",
   "storeWeeks": "{n} 周",
   "storeMonths": "{n} 个月",
-  "storeYears": "{n} 年"
+  "storeYears": "{n} 年",
+  "startupLoading": "正在启动 BeLumia…",
+  "startupConnectionFailed": "暂时无法连接，请检查网络后重试。",
+  "startupFailed": "暂时无法启动，请重试。",
+  "startupRetry": "重试"
 }
