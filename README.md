@@ -6,6 +6,18 @@ BeLumia 是一款 AI 显化日记 App，用八字周期、塔罗抽牌和长期�
 
 Flutter 包名沿用 `vela`，iOS 和 Android 的应用标识均为 `com.huaodong.vela`。
 
+## Android 原版下载与安装
+
+[v1.0.1 发布页](https://github.com/JadeSnow7/BeLumia/releases/tag/v1.0.1) 提供 2026-12-13 原版附件。[下载 Vela.apk](https://github.com/JadeSnow7/BeLumia/releases/download/v1.0.1/Vela.apk) 和 [SHA256SUMS.txt](https://github.com/JadeSnow7/BeLumia/releases/download/v1.0.1/SHA256SUMS.txt) 后，将两份文件放在同一目录，保持文件名不变，再运行校验。
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+`Vela.apk` 的 SHA-256 应为 `46354a654c83ae11ec34498f8b9a5723939ec2e8fa94ef04a83b896a0e5ed1f8`。校验通过后，将 APK 传到 Android 设备，用系统文件管理器打开并按安装器提示安装。
+
+这些附件未经重编译，保留 Vela 显示名、`com.huaodong.vela` 包名和原签名。主线新增的 MPL-2.0 许可声明不适用于这些历史附件。
+
 ## 环境依赖
 
 开发时使用的版本：Flutter 3.50.1（Dart 3.14.0；`app/pubspec.yaml` 约束 `sdk: ^3.14.0`）、Xcode 27.2（含 iOS 模拟器）、Docker 28.5.2、Supabase CLI 3.5.0。
