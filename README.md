@@ -2,9 +2,11 @@
 
 项目仓库位于 [JadeSnow7/BeLumia](https://github.com/JadeSnow7/BeLumia)。
 
-BeLumia 是一款 AI 显化日记 App，用八字周期、塔罗抽牌和长期日记记忆给用户贴合现实处境的反馈。V1 先上 iOS。
+BeLumia 是一款 AI 显化日记 App，用八字周期、塔罗抽牌和长期日记记忆给用户贴合现实处境的反馈。
 
-Flutter 包名沿用 `vela`，iOS 和 Android 的应用标识均为 `com.huaodong.vela`。
+仓库同时包含 iOS 与 Android 客户端。Flutter 包名沿用 `vela`，当前源码版本为 `1.0.2+30`（见 `app/pubspec.yaml`）。iOS 和 Android 的应用标识均为 `com.huaodong.vela`，显示名为 BeLumia。
+
+目前公开的 GitHub Release 提供 Android 安装包，最新为 [v1.0.2](https://github.com/JadeSnow7/BeLumia/releases/tag/v1.0.2)。本仓库没有公开的 iOS 安装包 Release。
 
 ## Android 下载与安装
 
@@ -15,6 +17,8 @@ shasum -a 256 -c SHA256SUMS.txt
 ```
 
 确认 `BeLumia.apk: OK` 后，将 APK 传到 Android 设备，用系统文件管理器打开并安装。需要 Android 7.0（API 24）或更高版本。包名 `com.huaodong.vela` 和签名沿用原版，可直接覆盖安装 v1.0.1。
+
+`BeLumia.apk` 的 SHA-256 应为 `006b651615f786bcdc0666e7ceb0c4530680cd190c61cfa3b057ab07ca700fd8`。
 
 首次启动需联网完成匿名登录。v1.0.2 首次离线时会显示连接提示，恢复网络后可点“重试”，无需关闭应用。
 
@@ -44,6 +48,8 @@ shasum -a 256 -c SHA256SUMS.txt
 flutter pub get
 flutter run -d <模拟器 ID>   # xcrun simctl list devices available 查看 ID
 ```
+
+未同时传入编译参数 `SUPABASE_URL` 和 `SUPABASE_ANON_KEY` 时，客户端以本地模式启动，不连接云端。连接云端需要同时提供这两个参数。
 
 后端（在仓库根目录执行，需先打开 Docker）：
 
