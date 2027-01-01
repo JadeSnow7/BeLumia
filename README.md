@@ -49,7 +49,7 @@ flutter pub get
 flutter run -d <模拟器 ID>   # xcrun simctl list devices available 查看 ID
 ```
 
-未同时传入编译参数 `SUPABASE_URL` 和 `SUPABASE_ANON_KEY` 时，客户端以本地模式启动，不连接云端。连接云端需要同时提供这两个参数。
+`SUPABASE_URL` 和 `SUPABASE_ANON_KEY` 都不传入时，客户端以本地模式启动，不连接云端。连接云端需要同时提供这两个编译参数。只传入其中一个时，启动会失败。
 
 后端（在仓库根目录执行，需先打开 Docker）：
 
