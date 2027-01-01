@@ -1,6 +1,6 @@
 # BeLumia 移动端设计准则
 
-**V1 · iOS 首发设计基线**　|　静谧天体与温润东方 · Celestial Zen & Tactile Minimalism
+**V1 设计基线**　|　静谧天体与温润东方 · Celestial Zen & Tactile Minimalism
 
 ![BeLumia 三屏设计：写日记、月亮牌与引用记忆的深度推演](./BeLumia-Visual-Design.svg)
 
